@@ -1,0 +1,65 @@
+- name: Diagnostic packages
+  ansible.builtin.apt:
+    name: [curl, ca-certificates, dnsutils]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_os_family == "Debian"
+
+- name: Service group
+  ansible.builtin.group:
+    name: opsagent
+    system: true
+
+- name: Service user without a login shell or password
+  ansible.builtin.user:
+    name: opsagent
+    group: opsagent
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/opsagent
+    create_home: true
+    password: "!"
+
+- name: Config directory
+  ansible.builtin.file:
+    path: /etc/opsagent
+    state: directory
+    owner: root
+    group: opsagent
+    mode: "0750"
+
+- name: Config file
+  ansible.builtin.template:
+    src: config.ini.j2
+    dest: /etc/opsagent/config.ini
+    owner: root
+    group: opsagent
+    mode: "0640"
+  notify: Restart opsagent
+
+- name: Health page served by the agent
+  ansible.builtin.copy:
+    dest: /var/lib/opsagent/index.html
+    content: "ok\n"
+    owner: opsagent
+    group: opsagent
+    mode: "0644"
+
+- name: Systemd unit (loopback only, hardened)
+  ansible.builtin.template:
+    src: opsagent.service.j2
+    dest: /etc/systemd/system/opsagent.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart opsagent
+  when: ansible_service_mgr == "systemd"
+
+- name: Agent enabled and running
+  ansible.builtin.systemd_service:
+    name: opsagent
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: ansible_service_mgr == "systemd"

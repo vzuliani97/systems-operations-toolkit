@@ -1,0 +1,3 @@
+# Endpoints the network check may contact. Own services only.
+valterzuliani.com
+vzuliani97.github.io

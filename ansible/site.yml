@@ -1,0 +1,11 @@
+# Baseline for a disposable Linux VM (or a CI runner): a dedicated service user, a config file from a
+# template and a small loopback-only HTTP service under systemd. Re-running must report changed=0.
+- name: Ops baseline
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    opsagent_port: 8088
+    opsagent_bind: 127.0.0.1
+  roles:
+    - baseline
