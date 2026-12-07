@@ -1,1 +1,71 @@
-{"schema":"evidence/v1","evidence":[]}
+{
+  "schema": "evidence/v1",
+  "evidence": [
+    {
+      "id": "SOT-001",
+      "control_id": "D-02",
+      "environment": "GitHub-hosted ubuntu runner (stand-in for a disposable VM)",
+      "timestamp_utc": "2026-12-07T14:58:00Z",
+      "command": "ci.yml run 47840383713 (commit b69afc9): converge twice, then --check",
+      "expected": "second run and --check report changed=0",
+      "observed": "ok=9 changed=0 failed=0 on both",
+      "status": "PASS",
+      "limitations": "Runner, not a long-lived VM."
+    },
+    {
+      "id": "SOT-002",
+      "control_id": "D-02",
+      "environment": "GitHub-hosted ubuntu runner (stand-in for a disposable VM)",
+      "timestamp_utc": "2026-12-07T14:58:00Z",
+      "command": "ci.yml run 47840383713 (commit b69afc9): append 'port = 9999' to /etc/opsagent/config.ini, then --check and a normal run",
+      "expected": "--check reports the drift; the next run repairs it",
+      "observed": "--check: changed=2; config restored (no 9999 left)",
+      "status": "PASS",
+      "limitations": "Drift injected by the drill itself."
+    },
+    {
+      "id": "SOT-003",
+      "control_id": "D-01",
+      "environment": "GitHub-hosted ubuntu runner (stand-in for a disposable VM)",
+      "timestamp_utc": "2026-12-07T14:58:00Z",
+      "command": "ci.yml run 47840383713 (commit b69afc9): ops network 127.0.0.1:8088 with the agent up, stopped, restarted",
+      "expected": "OK, FAIL refused, OK",
+      "observed": "up: HTTP 200 in 3.7 ms; stopped: connection refused; restarted: HTTP 200",
+      "status": "PASS",
+      "limitations": "Loopback only."
+    },
+    {
+      "id": "SOT-004",
+      "control_id": "D-01",
+      "environment": "GitHub-hosted ubuntu runner (stand-in for a disposable VM)",
+      "timestamp_utc": "2026-12-07T14:58:00Z",
+      "command": "ci.yml run 47840383713 (commit b69afc9): ops network 127.0.0.1:8089 and does-not-exist.invalid:443",
+      "expected": "wrong port and DNS failure named",
+      "observed": "TCP refused; DNS resolution failed",
+      "status": "PASS",
+      "limitations": "Fixtures, not a real outage."
+    },
+    {
+      "id": "SOT-005",
+      "control_id": "D-01",
+      "environment": "GitHub-hosted ubuntu runner (stand-in for a disposable VM)",
+      "timestamp_utc": "2026-12-07T14:58:00Z",
+      "command": "ci.yml run 47840383713 (commit b69afc9): ops network valterzuliani.com:443 (allowlisted own site)",
+      "expected": "DNS, TCP, TLS and HTTP reported",
+      "observed": "TLSv1.3, certificate expires in 66 days, HTTP 200 in 180 ms",
+      "status": "PASS",
+      "limitations": "Recorded, not gated: the live site can be down independently."
+    },
+    {
+      "id": "SOT-006",
+      "control_id": "D-01",
+      "environment": "GitHub-hosted ubuntu runner (stand-in for a disposable VM)",
+      "timestamp_utc": "2026-12-07T14:58:00Z",
+      "command": "ci.yml run 47840383713 (commit b69afc9): ops docker crash / oom / typo",
+      "expected": "exit 3, OOM kill and exit 127 named; secret masked",
+      "observed": "exit 3 FAIL; exit 137 OOM killer; exit 127 command not found; 'hunter2' absent from the report",
+      "status": "PASS",
+      "limitations": "Synthetic containers on the runner."
+    }
+  ]
+}
