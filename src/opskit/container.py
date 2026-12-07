@@ -56,11 +56,19 @@ def run(name: str, tail: int = 20, docker: Runner = _docker) -> list[Finding]:
     insp = docker(["inspect", "--type", "container", name])
     if insp.returncode != 0:
         return [Finding("CONTAINER", name, UNKNOWN, redact(insp.stderr.strip()) or "docker inspect failed")]
-    state = json.loads(insp.stdout)[0]["State"]
+    info = json.loads(insp.stdout)[0]
+    state = info["State"]
+    mem_limit = (info.get("HostConfig") or {}).get("Memory") or 0
     code, oom, status = state.get("ExitCode", 0), state.get("OOMKilled", False), state.get("Status", "?")
     hint = HINTS.get(code, "exit code set by the application" if code < 128 else f"killed by signal {code - 128}")
     if code == 137 and oom:
         hint = "killed by the kernel OOM killer: the memory limit is too low or the process leaks"
+    elif code == 137 and mem_limit:
+        # Docker does not always set OOMKilled on cgroup v2 hosts, so a SIGKILL under a limit is reported as likely OOM.
+        hint = (
+            f"SIGKILL under a {mem_limit // 2**20} MiB memory limit: most likely the OOM killer "
+            "(Docker did not flag it; check the host's memory events)"
+        )
     if status == "running":
         verdict, detail = OK, "running"
     elif status == "restarting" or state.get("Restarting"):
@@ -79,6 +87,7 @@ def run(name: str, tail: int = 20, docker: Runner = _docker) -> list[Finding]:
             {
                 "exit_code": code,
                 "oom_killed": oom,
+                "memory_limit_mib": mem_limit // 2**20 if mem_limit else None,
                 "error": redact(state.get("Error", "")),
                 "finished_at": state.get("FinishedAt"),
                 "restart_count": state.get("RestartCount"),
