@@ -34,7 +34,7 @@ The `drills` job treats the GitHub runner as a disposable VM:
 3. **Containers**: a crash with exit 3 (and a password in its log, which must not appear in the report), an
    OOM kill under a 32 MiB limit, and a command-not-found (127). Each must be named correctly.
 
-The job summary lists every finding. Unit tests use fixture `/proc` trees, local sockets and a fake docker runner.
+The job summary lists every finding ([example run](https://github.com/vzuliani97/systems-operations-toolkit/actions/runs/47840383713); evidence in `evidence/index.json`). Unit tests use fixture `/proc` trees, local sockets and a fake docker runner.
 
 ## Limits
 
