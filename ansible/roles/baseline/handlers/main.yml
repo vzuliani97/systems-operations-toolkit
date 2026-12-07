@@ -1,0 +1,6 @@
+- name: Restart opsagent
+  ansible.builtin.systemd_service:
+    name: opsagent
+    state: restarted
+    daemon_reload: true
+  when: ansible_service_mgr == "systemd"

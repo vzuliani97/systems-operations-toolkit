@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Ops baseline agent (static health page on loopback)
+After=network.target
+
+[Service]
+User=opsagent
+Group=opsagent
+ExecStart=/usr/bin/python3 -m http.server {{ opsagent_port }} --bind {{ opsagent_bind }} --directory /var/lib/opsagent
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/var/lib/opsagent
+
+[Install]
+WantedBy=multi-user.target

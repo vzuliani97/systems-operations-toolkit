@@ -1,0 +1,121 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: pip install --require-hashes -r requirements/dev.txt
+      - run: ruff check . && ruff format --check .
+      - run: pytest -q --junitxml=reports/pytest.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: pytest, path: reports/, retention-days: 14 }
+
+  # The runner is a disposable VM: converge it with Ansible, then break things on purpose and check that
+  # the toolkit names each failure. Nothing here touches anything outside the runner except the
+  # allowlisted TLS check of the author's own site.
+  drills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: test
+    env:
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: pip install --require-hashes -r requirements/ansible.txt
+      - run: mkdir -p reports
+      - name: "D-02: converge, then a second run and a check run must change nothing"
+        run: |
+          play() { ansible-playbook -i ansible/inventory.ini ansible/site.yml "$@"; }
+          play | tee reports/ansible-1.txt
+          play | tee reports/ansible-2.txt
+          play --check --diff | tee reports/ansible-check.txt
+          for f in reports/ansible-2.txt reports/ansible-check.txt; do
+            grep -Eq "localhost +: ok=[0-9]+ +changed=0 .*failed=0" "$f" || { echo "::error::not idempotent: $f"; exit 1; }
+          done
+      - name: "D-02: config drift is detected by --check and repaired by a normal run"
+        run: |
+          echo "port = 9999" | sudo tee -a /etc/opsagent/config.ini > /dev/null
+          ansible-playbook -i ansible/inventory.ini ansible/site.yml --check | tee reports/ansible-drift.txt
+          grep -Eq "changed=[1-9]" reports/ansible-drift.txt || { echo "::error::drift not detected"; exit 1; }
+          ansible-playbook -i ansible/inventory.ini ansible/site.yml > /dev/null
+          ! grep -q 9999 /etc/opsagent/config.ini
+      - name: "D-01: health of the runner"
+        run: python -m opskit.cli health > reports/health.json || true
+      - name: "D-01: service up, service down (wrong state), wrong port, DNS failure, own TLS endpoint"
+        run: |
+          ops() { python -m opskit.cli "$@"; }
+          ops network 127.0.0.1:8088 > reports/net-up.json
+          sudo systemctl stop opsagent
+          if ops network 127.0.0.1:8088 > reports/net-down.json; then echo "::error::stopped service not detected"; exit 1; fi
+          sudo systemctl start opsagent && sleep 1
+          ops network 127.0.0.1:8088 > reports/net-recovered.json
+          if ops network 127.0.0.1:8089 > reports/net-wrong-port.json; then echo "::error::wrong port not detected"; exit 1; fi
+          printf 'does-not-exist.invalid\n' > /tmp/allow.txt
+          if ops network does-not-exist.invalid:443 --allowlist /tmp/allow.txt > reports/net-dns.json; then
+            echo "::error::DNS failure not detected"; exit 1
+          fi
+          ops network valterzuliani.com:443 > reports/net-tls.json || true  # live site: recorded, not gated
+      - name: "D-01: crashed and OOM-killed containers, with secrets in their logs"
+        run: |
+          docker run --name crash alpine:3.22 sh -c 'echo "db password=hunter2"; echo "fatal: config missing"; exit 3' || true
+          docker run --name oom --memory 32m --memory-swap 32m alpine:3.22 sh -c 'tail /dev/zero' || true
+          docker run --name typo alpine:3.22 not-a-command || true
+          for c in crash oom typo; do python -m opskit.cli docker "$c" > "reports/docker-$c.json" || true; done
+          python - <<'PY'
+          import json
+          get = lambda c: json.load(open(f"reports/docker-{c}.json"))["findings"][0]
+          crash, oom, typo = get("crash"), get("oom"), get("typo")
+          assert crash["data"]["exit_code"] == 3 and crash["status"] == "FAIL", crash
+          assert "hunter2" not in json.dumps(crash), "secret leaked"
+          assert oom["data"]["oom_killed"] and "OOM" in oom["detail"], oom
+          assert typo["data"]["exit_code"] == 127 and "not found" in typo["detail"], typo
+          PY
+      - name: Summary
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, json, os
+          print("### Drills on the runner")
+          for f in sorted(glob.glob("reports/*.json")):
+              rep = json.load(open(f))
+              for x in rep["findings"]:
+                  if x["check"] != "PROCESSES":
+                      print(f"- `{os.path.basename(f)}` {x['status']} {x['check']} {x['target']}: {x['detail']}")
+          for f in ("reports/ansible-2.txt", "reports/ansible-check.txt", "reports/ansible-drift.txt"):
+              if os.path.exists(f):
+                  recap = [l for l in open(f) if l.startswith("localhost")]
+                  print(f"- `{os.path.basename(f)}` {recap[-1].strip() if recap else '?'}")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: drill-reports, path: reports/, retention-days: 30 }
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Gitleaks
+        run: >-
+          docker run --rm -v "$PWD":/repo
+          zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --no-banner --redact
