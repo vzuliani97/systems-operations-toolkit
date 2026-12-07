@@ -85,7 +85,7 @@ jobs:
           crash, oom, typo = get("crash"), get("oom"), get("typo")
           assert crash["data"]["exit_code"] == 3 and crash["status"] == "FAIL", crash
           assert "hunter2" not in json.dumps(crash), "secret leaked"
-          assert oom["data"]["oom_killed"] and "OOM" in oom["detail"], oom
+          assert oom["data"]["exit_code"] == 137 and "OOM" in oom["detail"], oom  # flag or limit-based diagnosis
           assert typo["data"]["exit_code"] == 127 and "not found" in typo["detail"], typo
           PY
       - name: Summary

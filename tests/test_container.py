@@ -7,13 +7,15 @@ from opskit import container
 from opskit.model import FAIL, OK, UNKNOWN, WARN
 
 
-def fake(state, logs="", inspect_rc=0):
+def fake(state, logs="", inspect_rc=0, host=None):
     calls = []
 
     def run(args):
         calls.append(args)
         if args[0] == "inspect":
-            return subprocess.CompletedProcess(args, inspect_rc, json.dumps([{"State": state}]), "no such container")
+            return subprocess.CompletedProcess(
+                args, inspect_rc, json.dumps([{"State": state, "HostConfig": host or {}}]), "no such container"
+            )
         return subprocess.CompletedProcess(args, 0, logs, "")
 
     return run, calls
@@ -54,3 +56,12 @@ def test_running_ok_missing_unknown_and_bad_name():
     assert container.run("gone", docker=run)[0].status == UNKNOWN
     with pytest.raises(ValueError):
         container.run("x; rm -rf /", docker=run)
+
+
+def test_sigkill_under_a_memory_limit_is_reported_as_likely_oom():
+    # Seen on a GitHub runner: exit 137 under a 32 MiB limit with OOMKilled=false (cgroup v2).
+    run, _ = fake({"Status": "exited", "ExitCode": 137, "OOMKilled": False}, host={"Memory": 32 * 2**20})
+    [f] = container.run("oom", docker=run)
+    assert "32 MiB memory limit" in f.detail and "OOM" in f.detail
+    run, _ = fake({"Status": "exited", "ExitCode": 137, "OOMKilled": False})
+    assert "docker kill" in container.run("killed", docker=run)[0].detail
