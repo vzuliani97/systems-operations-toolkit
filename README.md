@@ -52,4 +52,4 @@ ops docker my-container --tail 50
 ansible-playbook -i ansible/inventory.ini ansible/site.yml --check --diff
 ```
 
-AI-assisted implementation (Claude); reviewed and run by the author. MIT licensed; no third-party code copied.
+MIT licensed; no third-party code copied.
